@@ -50,6 +50,42 @@ const int UMBRAL_TEMP_ALTA = 30;   // alerta si es mayor (°C)
 // Cada cuánto se lee y se envía (milisegundos)
 const unsigned long INTERVALO = 1000;
 
+// --- Filtro contra el "ruido" de las lecturas ---
+// Cuántas lecturas se promedian cada vez
+const int MUESTRAS = 10;
+// Zona muerta: el valor solo cambia si se mueve más que esto.
+// Si todavía ven saltos con el potenciómetro quieto, súbanlo (por ejemplo a 8 o 10).
+const int ZONA_MUERTA = 5;
+
+// Último valor "estable" de cada sensor (-1 = todavía no hay lectura)
+int estableCO2  = -1;
+int estableLuz  = -1;
+int estableTemp = -1;
+
+
+// Lee un pin varias veces y devuelve el promedio.
+// La primera lectura se descarta: al cambiar de pin, el Arduino
+// necesita un momento para estabilizarse y esa lectura suele salir mal.
+int leerPromedio(int pin) {
+  analogRead(pin);  // lectura descartada
+  delay(2);
+  long suma = 0;
+  for (int i = 0; i < MUESTRAS; i++) {
+    suma += analogRead(pin);
+    delay(2);
+  }
+  return suma / MUESTRAS;
+}
+
+// Solo acepta el valor nuevo si cambió más que la zona muerta.
+// Así los pequeños saltos (ruido) no llegan a la app.
+int filtrar(int nuevo, int &estable) {
+  if (estable < 0 || abs(nuevo - estable) > ZONA_MUERTA) {
+    estable = nuevo;
+  }
+  return estable;
+}
+
 
 // Enciende un LED medio segundo para comprobar que está bien conectado
 void probarLed(int pin, const char* nombre) {
@@ -85,10 +121,10 @@ void setup() {
 
 
 void loop() {
-  // --- Leer potenciómetros (0 a 1023) ---
-  int valorCO2  = analogRead(PIN_CO2);
-  int valorLuz  = analogRead(PIN_LUZ);
-  int valorTemp = analogRead(PIN_TEMP);
+  // --- Leer potenciómetros (0 a 1023), promediados y filtrados ---
+  int valorCO2  = filtrar(leerPromedio(PIN_CO2),  estableCO2);
+  int valorLuz  = filtrar(leerPromedio(PIN_LUZ),  estableLuz);
+  int valorTemp = filtrar(leerPromedio(PIN_TEMP), estableTemp);
 
   // --- Convertir la lectura de temperatura a 0–50 °C (número entero, igual que en la app) ---
   int temperatura = round(valorTemp * 50.0 / 1023.0);
